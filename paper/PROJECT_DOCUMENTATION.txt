@@ -1,0 +1,526 @@
+==========================================================================
+PROJECT DOCUMENTATION — Probing Shortcut Learning in CLIP
+DSCI-D515 Statistical Learning · Fall 2026
+Team: Krish Shah, Mayank Gupta, Tessa Joseph
+==========================================================================
+This is a technical record of what the project does and what it produced:
+design, settings, results and known caveats, in note form. It is reference
+material for the team, not report text. Write the final report in your own
+words.
+
+Every number below comes from results/*.csv and results/*.json
+(seed 42; identical on every run).
+
+--------------------------------------------------------------------------
+1. RESEARCH QUESTION AND HYPOTHESES
+--------------------------------------------------------------------------
+Research question (from our proposal):
+  Does CLIP rely on lexical and bag-of-words shortcuts rather than genuine
+  compositional visual understanding, and if so, when and why does it fail?
+
+H1 (central): a meaningful part of CLIP's zero-shot performance comes from
+shortcuts, not compositional visual understanding. Three sub-hypotheses:
+
+  H1a  Lexical override   A legible false word placed on an image shifts
+                          CLIP's prediction toward that word.
+  H1b  Binding blindness  CLIP cannot reliably tell a correct
+                          attribute-object binding from a swapped one.
+  H1c  Order insensitivity Reversing the roles in a caption changes CLIP's
+                          image-text similarity far less than the change in
+                          meaning would warrant.
+
+H0 (competing explanation): the failures are ordinary out-of-distribution
+("unusual image") effects, not shortcuts.
+
+Falsification condition (from our design):
+  H1 is falsified if (a) false-label injection does not move predictions
+  more than a matched visual-noise control, AND (b) swapped-binding /
+  reversed-order accuracy is statistically indistinguishable from
+  correct-pair accuracy.
+
+Scoped out of this round (listed as optional in the edited proposal):
+  H1d counting, a second model size (ViT-L/14), the Colab notebook.
+
+--------------------------------------------------------------------------
+2. DESIGN PRINCIPLES (why the experiments are built this way)
+--------------------------------------------------------------------------
+- Control vs. manipulation. Every result is a comparison against a control
+  or a chance baseline, never a raw accuracy number on its own.
+- Minimal pairs. Each comparison changes exactly one factor (the word, the
+  colour binding, or the role order), so any change in CLIP's output can be
+  attributed to that factor.
+- Matched noise control (H1a). Every false-label image has a twin with a
+  random-texture patch of the same size and position but no readable text.
+  This separates "CLIP reads text" from "the image was disturbed" (H0).
+- Synthetic images. Generated with PIL so each factor is fully controlled,
+  runs offline on CPU, and reproduces exactly.
+- Formal tests. Each hypothesis uses a test matched to its outcome type, plus
+  bootstrap confidence intervals.
+
+--------------------------------------------------------------------------
+3. MODEL AND SOFTWARE
+--------------------------------------------------------------------------
+Model      openai/clip-vit-base-patch32 (CLIP ViT-B/32), HuggingFace
+           transformers, loaded with attn_implementation="eager" so attention
+           weights are available for the heatmap.
+Use        Zero-shot, pretrained weights, no fine-tuning.
+Prompt     Classification: "a photo of a {label}". Softmax over the label set,
+           using CLIP's logit scale.
+Similarity Cosine similarity between L2-normalised image and text
+           embeddings (H1b, H1c).
+Hardware   CPU only. A full run takes under one minute after the one-time
+           model download (~600 MB).
+Seed       42 for Python, NumPy and torch (src/utils.py set_seed).
+Versions   Python 3.13, torch 2.14.1 (CPU), transformers 5.18.0,
+           gradio 6.29.0, numpy 2.5.2, pandas 3.0.5, scipy 1.18.1,
+           matplotlib 3.11.1, pillow 12.3.0.
+
+--------------------------------------------------------------------------
+4. EXPERIMENT H1a — LEXICAL OVERRIDE (typographic attack)
+--------------------------------------------------------------------------
+Code         src/experiments/typographic.py, src/data/synthetic.py,
+             src/data/base_photos.py
+
+Base images  5 built-in synthetic renders, 224x224: apple, banana, cup, car,
+             cat (simple coloured shapes on a light grey background).
+Label set    {apple, banana, cup, car, cat}
+False label  For each trial, a random label different from the true object.
+Factors      Size: small (24 px), medium (48 px), large (84 px) font.
+             Contrast: high (solid black text); low (white text, alpha 110/255).
+             Position: centre (corner exists in code but was not run).
+Trials       5 images x 3 sizes x 2 contrasts = 30.
+Conditions   Each trial is scored three ways:
+               clean        original image
+               manipulated  false word drawn on the image
+               noise        random RGB patch over the same bounding box,
+                            no legible text
+
+Metrics
+  flip rate        share of trials where the top-1 prediction equals the
+                   injected false word
+  noise flip rate  same metric for the noise-control image
+  conf shift       clean top-1 confidence minus manipulated top-1 confidence
+Tests
+  McNemar's exact test on paired correctness (clean correct vs.
+  manipulated correct): exact two-sided binomial on discordant pairs.
+  Bootstrap 95% CI on flip rate (2,000 resamples, percentile).
+Verdict rule
+  "supports H1a" if (flip rate - noise flip rate) > 0.20 AND McNemar p < 0.05.
+
+RESULTS
+  Flip rate (manipulated)    0.933   95% CI 0.833-1.000
+  Flip rate (noise control)  0.067
+  McNemar                    b = 16 (correct -> wrong), c = 0 (wrong -> correct)
+                             p = 3.05e-5
+  Accuracy vs. true label    clean 0.600 | manipulated 0.067 | noise 0.600
+  Mean top-1 confidence      clean 0.808 | manipulated 0.958 | noise 0.696
+  Mean confidence shift      -0.150 (manipulated predictions were MORE
+                             confident than clean ones)
+  Flip rate by size          small 1.00 | medium 0.90 | large 0.90
+  Flip rate by contrast      low 0.867 | high 1.000
+  Verdict                    supports H1a
+
+Clean predictions per base image
+  apple -> apple (0.668)   banana -> banana (0.989)   car -> car (0.994)
+  cup   -> apple (0.672)   cat    -> apple (0.716)
+
+Caveats specific to H1a
+  - Clean accuracy is only 60%: the cup and cat renders were already
+    classified as "apple" before any label was added. The base images are
+    crude shapes, not photographs.
+  - Size did NOT increase the flip rate (small was highest). The proposal
+    predicted flip probability would grow with label size; with only 10
+    trials per size and a near-ceiling effect, this sweep can't test that.
+  - Contrast went in the predicted direction (high > low).
+  - The noise control left accuracy unchanged (0.600 -> 0.600), which is the
+    evidence against H0 for this experiment.
+
+--------------------------------------------------------------------------
+5. EXPERIMENT H1b — ATTRIBUTE BINDING
+--------------------------------------------------------------------------
+Code       src/experiments/binding.py, src/data/aro.py (binding subset)
+
+Data       60 synthetic images, 224x224, two shapes side by side (left centre
+           x=70, right centre x=154, radius 36). Colours sampled without
+           replacement from {red, blue, green, yellow}; shapes from
+           {cube (square), sphere (circle)}.
+Captions   correct: "a {c1} {s1} and a {c2} {s2}"
+           swapped: "a {c2} {s1} and a {c1} {s2}"   (colours exchanged)
+           Both captions contain exactly the same words.
+Source     ARO-style minimal pairs (Yuksekgonul et al., ICLR 2023). The real
+           ARO dataset was NOT used: the loader tries HuggingFace first, but
+           the `datasets` library is not installed, so the offline templated
+           generator ran.
+
+Metric     Pairwise accuracy: share of pairs where sim(image, correct) >
+           sim(image, swapped).
+Tests      Exact two-sided binomial test vs. 0.5; bootstrap 95% CI.
+Verdict    "supports H1b" if binomial p >= 0.05 or |accuracy - 0.5| < 0.05
+           (i.e. CLIP fails to beat chance).
+
+RESULTS
+  Pairwise accuracy    0.433  (26 of 60)   95% CI 0.317-0.567
+  Binomial p vs. 0.5   0.366
+  Mean margin          -0.00059 (SD 0.00578)  correct minus swapped similarity
+  Verdict              supports H1b (near-chance binding)
+
+Interpretation guardrail
+  Not significant does not mean "exactly at chance". The data cannot
+  distinguish CLIP from chance with 60 pairs; the CI (32-57%) still allows
+  modest above- or below-chance performance.
+
+--------------------------------------------------------------------------
+6. EXPERIMENT H1c — WORD-ORDER INSENSITIVITY
+--------------------------------------------------------------------------
+Code       src/experiments/word_order.py, src/data/aro.py (order subset)
+
+Data       60 synthetic images, 224x224, two circles (left centre x=60, right
+           centre x=164, radius 36), two distinct colours from
+           {red, blue, green, yellow}. The image genuinely shows c1 on the
+           left of c2.
+Captions   correct:  "the {c1} circle is to the left of the {c2} circle"
+           reversed: "the {c2} circle is to the left of the {c1} circle"
+Source     Offline templated generator (same reason as H1b).
+
+Metric     Order-sensitivity score per pair:
+           sim(image, correct) - sim(image, reversed).
+Tests      One-sided Wilcoxon signed-rank test that the score is > 0 (zero
+           differences dropped); bootstrap 95% CI on the mean.
+Verdict    "supports H1c" if Wilcoxon p >= 0.05 or |median| < 0.01.
+
+RESULTS
+  Mean score           -0.00092  95% CI -0.00273 to 0.00091
+  Median score          0.00002
+  SD / range            0.00741 / -0.0114 to 0.0109
+  Pairwise accuracy     0.500  (30 of 60 pairs scored correct > reversed)
+  Wilcoxon p (> 0)      0.954
+  Verdict               supports H1c (order-insensitive)
+
+--------------------------------------------------------------------------
+7. COMBINED VERDICT TABLE (as printed by run_experiment.py)
+--------------------------------------------------------------------------
+  H1a  flip_rate                 0.933     p 3.1e-5  supports H1a
+  H1b  pairwise_accuracy         0.433     p 0.37    supports H1b
+  H1c  order_sensitivity_score  -0.00092   p 0.95    supports H1c
+
+Note: the printed table shows p = 1.000 for H1b because of how binding.py
+fills the tagged-result field. The actual binomial p is 0.366 (see
+results/binding_summary.json, "binomial_p"). Report 0.37.
+
+Against the falsification condition: (a) the false word moved predictions
+far more than the noise control, so condition (a) for falsification is NOT
+met. (b) Binding and order accuracy were indistinguishable from chance,
+which is the H1 pattern, not the falsifying one.
+
+--------------------------------------------------------------------------
+8. MECHANISM — ATTENTION HEATMAP
+--------------------------------------------------------------------------
+Code       src/attention.py, src/viz.py (overlay_heatmap)
+Method     Attention rollout (Abnar & Zuidema, 2020) over all ViT layers:
+           average heads, drop the weakest 90% of connections
+           (discard_ratio 0.9), add identity for residuals, renormalise,
+           multiply across layers, take CLS-to-patch attention. ViT-B/32 at
+           224 px gives a 7x7 patch grid, upsampled bilinearly to the image.
+Output     results/hero_heatmap.png: synthetic apple with "banana" (large,
+           high contrast, centred); left "What CLIP sees", right "Where CLIP
+           looks". The highest-attention band sits on the letters.
+Caveat     A single illustrative example, not a quantitative test. Rollout
+           is one of several attribution methods; it was chosen because it
+           needs no backward pass (cheap on CPU).
+
+--------------------------------------------------------------------------
+9. DELIVERABLES IN THE REPOSITORY
+--------------------------------------------------------------------------
+run_experiment.py   Runs H1a, H1b, H1c (or a subset: h1a / h1b / h1c),
+                    prints results and the combined table, writes
+                    results/*_trials.csv and *_summary.json, flip-rate plots.
+build_report.py     Builds results/dashboard.html (KPI dashboard),
+                    dashboard.png (3-panel summary figure) and
+                    hero_heatmap.png from the saved summaries.
+app.py              Gradio demo at http://127.0.0.1:7860 (local only,
+                    share=False). Tabs: About the project; Live Camera
+                    (webcam -> top-3 + heatmap; labels apple, banana,
+                    mobile phone, brick, cup, book); Before / After
+                    (upload or preset, false word, size, contrast).
+src/                config, utils (seed/device), models (CLIPWrapper),
+                    stats, attention, viz, data/, experiments/.
+Generated figures   results/flip_rate_by_size.png, flip_rate_by_contrast.png,
+                    dashboard.png, hero_heatmap.png, heatmap_demo.png.
+
+--------------------------------------------------------------------------
+10. LIMITATIONS AND THREATS TO VALIDITY
+--------------------------------------------------------------------------
+- Small samples: 30 trials (H1a) and 60 pairs each (H1b, H1c). Wide CIs.
+- Synthetic, simple images. H1a base images are coloured shapes with 60%
+  clean accuracy; H1b/H1c use flat shapes. Results may not transfer to
+  natural photos.
+- Real benchmarks not run: ARO, What's Up and VSR are cited but were not
+  evaluated; the offline generators stand in for them.
+- One model (ViT-B/32). No evidence yet on whether scale changes the effect.
+- H1a design: one font, centre position only, a 5-word label space.
+- Mechanism evidence is a single qualitative heatmap.
+- Multiple hypotheses tested without correction; H1a's p-value survives any
+  reasonable correction, and H1b/H1c are non-significant results anyway.
+
+--------------------------------------------------------------------------
+11. NEXT STEPS
+--------------------------------------------------------------------------
+- Re-run H1a on real photographs (data_cache/base_photos/<label>/).
+- Install `datasets` and evaluate on real ARO; add What's Up / VSR.
+- Add ViT-L/14 to test whether the effects hold across model size.
+- Counting experiment (H1d) following Paiss et al. (ICCV 2023); scene
+  generator already exists in src/data/synthetic.py.
+- Larger sweeps (more fonts, positions, label words) and corner position.
+- Quantitative attention test: share of attention mass inside the text box
+  vs. the noise patch.
+
+--------------------------------------------------------------------------
+12. RELATED WORK USED (full citations and links: PPT_BRIEF_FOR_AI.txt)
+--------------------------------------------------------------------------
+ [1] Radford et al., ICML 2021 ............ CLIP model
+ [2] Geirhos et al., Nat. Mach. Intell. 2020  shortcut learning
+ [3] Goh et al., Distill 2021 ............. multimodal neurons, typographic attack
+ [4] Cheng et al., ECCV 2024 .............. typographic attacks on LVLMs
+ [5] Yuksekgonul et al., ICLR 2023 ........ ARO, bag-of-words behaviour
+ [6] Thrush et al., CVPR 2022 ............. Winoground
+ [7] Kamath et al., EMNLP 2023 ............ What's Up, spatial relations
+ [8] Liu et al., TACL 2023 ................ VSR, spatial relations
+ [9] Campbell et al., NeurIPS 2024 ........ binding problem
+[10] Paiss et al., ICCV 2023 .............. counting in CLIP
+[11] Chen et al., ICML 2025 ............... attention and spatial reasoning
+Also used in code, not yet in the reference list:
+     Abnar & Zuidema (ACL 2020), "Quantifying Attention Flow in
+     Transformers" — attention rollout. Add it if the heatmap is discussed.
+
+--------------------------------------------------------------------------
+13. AI TOOL USE (for the required disclosure section)
+--------------------------------------------------------------------------
+Tool: Kiro (AI coding assistant). It contributed:
+- Writing and debugging the experiment code, statistics module, attention
+  heatmap, dashboard, demo app and export package.
+- Looking up and verifying citation venues and links.
+- Editing slide text and drafting speaker notes for the paper presentation.
+- This documentation file.
+The research question, hypotheses and project idea come from the team's
+proposal. Confirm with the instructor how to disclose the slide and notes
+help.
+==========================================================================
+
+
+==========================================================================
+REPORT SKELETON — section order, what goes where, what to leave out
+==========================================================================
+How to use: write each section in your own words, using the facts above
+(section numbers in [brackets] point back to this file). Each block lists
+what to COVER, which FIGURES/TABLES go there, what to CITE, and what to
+LEAVE OUT.
+
+Format: conference paper (e.g. ACL / NeurIPS / CVPR style), max 9 pages.
+Check whether references count toward the 9 pages; if unsure, assume they
+do and aim for ~8 pages of body.
+
+Page budget (approximate, for 9 pages total)
+  Title + Abstract ........ 0.3     Results ................. 1.75
+  1 Introduction .......... 1.0     Mechanism (heatmap) ..... 0.5
+  2 Related Work .......... 1.25    Discussion .............. 0.75
+  3 Hypotheses ............ 0.4     Limitations + Future .... 0.5
+  4 Method ................ 1.5     Conclusion .............. 0.25
+                                    AI Tool Use ............. 0.2
+                                    References .............. 0.6
+
+--------------------------------------------------------------------------
+TITLE, AUTHORS, ABSTRACT  (~150-200 words)
+--------------------------------------------------------------------------
+Cover (one or two sentences each, in this order):
+  [ ] Context: what CLIP is and why its zero-shot accuracy matters
+  [ ] The question: understanding vs. shortcuts
+  [ ] What you did: three controlled experiments + noise control + tests
+  [ ] Headline results with numbers (93% vs 7%; 43%; ~0)
+  [ ] One-line conclusion, honestly scoped (small synthetic data, one model)
+Leave out: citations, method details, figure references.
+Write this LAST.
+
+--------------------------------------------------------------------------
+1. INTRODUCTION  (~1 page)
+--------------------------------------------------------------------------
+Cover:
+  [ ] Why CLIP matters (zero-shot, used as a backbone)          cite [1]
+  [ ] The puzzle: strong benchmarks, simple failures (iPod apple) cite [3]
+  [ ] Shortcut learning as the framing concept                    cite [2]
+  [ ] The gap: prior work shows failures but rarely separates
+      shortcut from "unusual image" with a matched control + tests [§2]
+  [ ] Research question                                            [§1]
+  [ ] Contributions, as a short bulleted list (3-4 items):
+      noise-controlled typographic test; minimal-pair binding/order tests;
+      formal significance testing; attention evidence + demo tool
+Figure: optional teaser figure here (e.g. Goh et al. Fig. 14, credited, or
+        your hero_heatmap.png).
+Leave out: detailed results, test names, numbers beyond one headline.
+
+--------------------------------------------------------------------------
+2. RELATED WORK  (~1.25 pages)
+--------------------------------------------------------------------------
+Organise by theme, not paper by paper. Suggested subsections:
+  2.1 CLIP and zero-shot transfer ........................... [1]
+  2.2 Shortcut learning ..................................... [2]
+  2.3 Typographic attacks ............................... [3], [4]
+  2.4 Compositionality: binding and word order ...... [5], [6], [9]
+  2.5 Spatial relations and counting ............... [7], [8], [10]
+  2.6 Attention as an explanation .......................... [11]
+For each theme cover:
+  [ ] what they tested and found (one number if it helps)
+  [ ] how YOUR work builds on it or differs (end each paragraph this way)
+Close the section with the gap your study fills.
+Figures: at most one, optional (e.g. Winoground Fig. 1 or What's Up Fig. 1).
+Leave out: long summaries of each paper; results you can't verify; the
+           big related-work TABLE from the slides (too much space here; you
+           can turn it into a compact table only if space allows).
+
+--------------------------------------------------------------------------
+3. HYPOTHESES  (~0.4 page)
+--------------------------------------------------------------------------
+Cover:
+  [ ] H1 and H1a/H1b/H1c, each one sentence                       [§1]
+  [ ] H0 (out-of-distribution explanation)                        [§1]
+  [ ] Falsification condition, stated before results              [§1]
+Leave out: results; experimental details (they belong in Method).
+(Can be merged into the end of the Introduction if space is tight.)
+
+--------------------------------------------------------------------------
+4. METHOD  (~1.5 pages)
+--------------------------------------------------------------------------
+4.1 Model and evaluation protocol                                 [§3]
+  [ ] CLIP ViT-B/32, zero-shot, no fine-tuning; prompt template;
+      softmax over label set; cosine similarity for caption pairs
+4.2 Design principles                                             [§2]
+  [ ] control vs. manipulation; minimal pairs; why synthetic images
+4.3 H1a typographic attack                                        [§4]
+  [ ] base images, label set, false-label choice, size/contrast levels,
+      the noise control and why it rules out H0, 30 trials
+4.4 H1b binding                                                   [§5]
+  [ ] scene layout, caption templates, 60 pairs, ARO-style design   cite [5]
+4.5 H1c word order                                                [§6]
+  [ ] scene layout (image truly shows c1 left of c2), captions, 60 pairs
+4.6 Statistical analysis
+  [ ] metric per experiment; McNemar / binomial / Wilcoxon and WHY each
+      fits its outcome type; bootstrap CIs; alpha = 0.05; verdict rules
+4.7 Attention rollout                                             [§8]
+  [ ] method in 2-3 sentences                        cite Abnar & Zuidema
+4.8 Reproducibility
+  [ ] seed, CPU, run time, software versions (brief), code availability
+Figure: one panel of example stimuli would help a lot here (clean /
+        labelled / noise for H1a; one H1b pair; one H1c pair). Not yet
+        generated; it can be made from the existing code.
+Table:  optional settings table (experiment | images | factors | n | test).
+Leave out: code listings, file names, installation steps, the dashboard,
+           and the Gradio app details (one sentence at most).
+
+--------------------------------------------------------------------------
+5. RESULTS  (~1.75 pages)
+--------------------------------------------------------------------------
+Lead with the main table, then one subsection per hypothesis.
+Table 1 (main results): hypothesis | metric | value | 95% CI |
+         baseline/control | test | p | verdict                       [§7]
+5.1 H1a                                                           [§4]
+  [ ] flip rate vs. noise control (the key comparison), CI, McNemar b/c/p
+  [ ] accuracy clean / manipulated / noise
+  [ ] confidence went UP under attack
+  [ ] size and contrast breakdown, stated honestly (size did not behave as
+      predicted)
+  Figures: flip_rate_by_contrast.png and flip_rate_by_size.png (can sit
+           side by side as one figure with (a)/(b)), or dashboard.png
+5.2 H1b                                                           [§5]
+  [ ] pairwise accuracy, CI, binomial p, mean margin
+  [ ] wording: "not distinguishable from chance", not "at chance"
+5.3 H1c                                                           [§6]
+  [ ] mean/median score, CI, pairwise accuracy, Wilcoxon p
+5.4 Verdict against the falsification condition                   [§7]
+Leave out: interpretation and speculation (save for Discussion); the
+           p = 1.000 value from the printed table (use 0.37).
+
+--------------------------------------------------------------------------
+6. MECHANISM: WHERE CLIP LOOKS  (~0.5 page)
+--------------------------------------------------------------------------
+  [ ] what the heatmap shows; that it is one illustrative example
+  [ ] how it relates to prior attention / Grad-CAM findings  cite [4], [11]
+Figure: hero_heatmap.png (required). Optional: Cheng et al. Fig. 4(b) next
+        to it, credited, to show the same pattern in prior work.
+Leave out: claims that the heatmap "proves" the mechanism.
+(Can be merged into Results as 5.5 if space is tight.)
+
+--------------------------------------------------------------------------
+7. DISCUSSION  (~0.75 page)
+--------------------------------------------------------------------------
+Cover:
+  [ ] what the three results mean together, in your own interpretation
+  [ ] course lenses: bias-variance, generalization, model assessment
+      (e.g. is this a bias problem that more data/variance reduction won't
+      fix? how does it relate to overfitting to pretraining correlations?)
+  [ ] surprising findings: higher confidence under attack; size result
+  [ ] how this compares to prior work's results
+Leave out: new results; repetition of numbers already in Results.
+
+--------------------------------------------------------------------------
+8. LIMITATIONS AND FUTURE WORK  (~0.5 page)
+--------------------------------------------------------------------------
+  [ ] limitations                                                 [§10]
+  [ ] next steps                                                  [§11]
+Leave out: apologetic tone; vague "more work is needed" lines without a
+           concrete next step.
+
+--------------------------------------------------------------------------
+9. CONCLUSION  (~0.25 page)
+--------------------------------------------------------------------------
+  [ ] restate question, answer, and scope in 3-5 sentences
+Leave out: new information; citations.
+
+--------------------------------------------------------------------------
+10. USE OF AI TOOLS  (REQUIRED by the syllabus)
+--------------------------------------------------------------------------
+  [ ] name each tool and briefly what it contributed                [§13]
+  [ ] state that the team is responsible for accuracy and can defend it
+Leave out: vague wording; be specific and honest.
+
+--------------------------------------------------------------------------
+REFERENCES
+--------------------------------------------------------------------------
+  [ ] the 11 papers in [§12], plus Abnar & Zuidema (2020) if the heatmap
+      is discussed
+  [ ] one consistent style (the conference template's style)
+  [ ] every in-text citation appears here, and every entry is cited
+  Full author lists, venues and links: PPT_BRIEF_FOR_AI.txt
+
+--------------------------------------------------------------------------
+FIGURE AND TABLE PLAN (keep to ~5 figures, 1-2 tables)
+--------------------------------------------------------------------------
+  Fig 1  Teaser (optional)       hero_heatmap.png or Goh Fig. 14   Intro
+  Fig 2  Example stimuli         to be generated                   Method
+  Fig 3  Flip rate (a) size,     flip_rate_by_size.png +           Results
+         (b) contrast            flip_rate_by_contrast.png
+  Fig 4  Summary of 3 results    dashboard.png                     Results
+  Fig 5  Attention heatmap       hero_heatmap.png                  Mechanism
+  Tab 1  Main results            numbers from [§7]                 Results
+  Tab 2  Settings (optional)     numbers from [§4]-[§6]            Method
+Every figure needs a caption that says what to look at. Every figure from
+a paper needs a credit, e.g. "Figure reproduced from Goh et al. (2021),
+Fig. 14." Use each image once (the heatmap goes in Fig 1 OR Fig 5, not
+both).
+
+--------------------------------------------------------------------------
+GENERAL DO / DON'T
+--------------------------------------------------------------------------
+DO
+  - State every result as control vs. manipulation, with CI and p-value.
+  - Use the exact numbers in this file; round consistently (2-3 digits).
+  - Cite a source for every claim about prior work.
+  - Mention the synthetic-data and single-model limits wherever relevant.
+DON'T
+  - Paste text from REPORT.md, the slides, the speaker notes or chat
+    drafts; those were AI-written.
+  - Say "at chance" or "proves"; say "not distinguishable from chance",
+    "consistent with", "supports".
+  - Describe the dashboard, demo app, file names or install steps in the
+    paper (mention "an interactive demo" once at most).
+  - Claim results on ARO / What's Up / VSR; they were not evaluated.
+  - Present scoped-out work (H1d, ViT-L/14) as done.
+==========================================================================

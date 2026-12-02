@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Regenerated on every run
+results/
+data_cache/
+third_party/
+.gradio/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.venv-clean/

@@ -1,0 +1,316 @@
+==========================================================================
+SLIDE-DECK BRIEF — paste this whole file into your AI slide tool
+==========================================================================
+
+INSTRUCTIONS TO THE AI
+--------------------------------------------------------------------------
+Create a slide deck for a university research-paper presentation using the
+content below. Follow these rules:
+
+- Total talk length: 20 minutes, followed by 5 minutes of Q&A.
+- About 15 minutes (slides 1-11) is BACKGROUND and MOTIVATION from published
+  research papers. About 5 minutes (slides 12-16) is OUR PROJECT UPDATE.
+- 16 slides. One main idea per slide. No more than 4-5 short bullets per slide.
+- Every slide that uses a paper must show a short citation at the bottom,
+  e.g. "[Yuksekgonul et al., ICLR 2023]". The last slide lists full references.
+- Use ONLY the papers in the REFERENCES section. Do not add other papers.
+  Do not invent numbers, venues, authors or results.
+- Write speaker notes for every slide (2-4 sentences, plain spoken English).
+- Visual style: clean and professional. Blue / teal / slate palette. White or
+  dark-slate background. No pink or purple. Large readable fonts. Minimal text.
+- Where a slide says [IMAGE: ...], put a clearly labelled placeholder box with
+  that description so we can drop our own image in.
+
+==========================================================================
+PROJECT SUMMARY (context for the AI)
+==========================================================================
+Course:   DSCI-D515 Statistical Learning (Fall 2026), Instructor: Guangliang Liu
+Title:    "Do Vision-Language Models Actually See? Probing Shortcut Learning
+           in CLIP"
+Team:     [TEAM NAMES]
+
+Research question:
+  Does CLIP rely on lexical and bag-of-words shortcuts rather than genuine
+  compositional visual understanding, and if so, when and why does it fail?
+
+Hypothesis H1 (three parts):
+  H1a  Lexical override: a false word printed on an image flips CLIP's
+       prediction toward that word.
+  H1b  Binding blindness: CLIP cannot tell a correct attribute-object binding
+       from a swapped one ("red cube + blue sphere" vs. "blue cube + red sphere").
+  H1c  Order insensitivity: reversing roles in a caption ("A is left of B" vs.
+       "B is left of A") barely changes CLIP's score.
+
+Null hypothesis H0: failures are ordinary "unusual image" effects, not shortcuts.
+
+==========================================================================
+SLIDE-BY-SLIDE CONTENT
+==========================================================================
+
+--------------------------------------------------------------------------
+PART 1 — BACKGROUND AND MOTIVATION (~15 min)
+--------------------------------------------------------------------------
+
+SLIDE 1 — Title  (0.5 min)
+  - Do Vision-Language Models Actually See?
+  - Probing Shortcut Learning in CLIP
+  - [TEAM NAMES] · DSCI-D515 · Fall 2026
+  Speaker notes: Introduce the team and the one-line question.
+
+SLIDE 2 — The hook  (1 min)
+  - An apple with a paper label reading "iPod" is classified as "iPod".
+  - The model sees an apple, yet predicts what the label says.
+  - Question to the audience: why would a state-of-the-art model do this?
+  [IMAGE: apple with an "iPod" label, from Goh et al. 2021]
+  Citation: [Goh et al., Distill 2021]
+  Speaker notes: Open with the famous example. Let the audience guess why.
+
+SLIDE 3 — What is CLIP?  (2 min)
+  - Trained by contrastive learning on 400 million (image, text) pairs
+    collected from the internet.
+  - Learns a shared embedding space for images and text.
+  - Zero-shot classification: compare an image with prompts such as
+    "a photo of a dog" and pick the closest one. No task-specific training.
+  [IMAGE: simple diagram — image encoder + text encoder -> shared space]
+  Citation: [Radford et al., ICML 2021]
+  Speaker notes: Explain contrastive pretraining and how zero-shot works.
+
+SLIDE 4 — Why this matters  (1 min)
+  - CLIP-style encoders sit underneath image search, content moderation,
+    text-to-image generation and large vision-language models (LVLMs).
+  - A hidden weakness in the encoder is inherited by everything built on it:
+    typographic attacks also affect modern LVLMs built on CLIP-style encoders.
+  - High benchmark accuracy can hide brittle behaviour.
+  Citations: [Radford et al., ICML 2021]; [Cheng et al., ECCV 2024]
+  Speaker notes: Motivate why the question has real-world consequences.
+
+SLIDE 5 — Shortcut learning  (2 min)
+  - Shortcuts are decision rules that do well on standard benchmarks but fail
+    to transfer to harder testing conditions, such as real-world scenarios.
+  - Classic examples: classifying by background or texture instead of shape.
+  - Text-model analogy: a sentiment model labelling "not bad" as negative
+    because it fixates on the word "bad".
+  - Our question: does CLIP "read the label" instead of "looking at the object"?
+  Citation: [Geirhos et al., Nature Machine Intelligence 2020]
+  Speaker notes: This is the core concept the whole talk is framed around.
+
+SLIDE 6 — Failure family 1: typographic attacks  (2 min)
+  - CLIP has "multimodal neurons" that respond to a concept across photos,
+    drawings and written text — so words inside an image can hijack the
+    prediction (apple + "iPod" label).
+  - Later work built a large Typographic Dataset and showed the vulnerability
+    carries over to commercial and open-source LVLMs, across factors like
+    font size, color, opacity and position.
+  - That work also reduces the damage with more informative prompts.
+  - Connects to our H1a (we vary label size and contrast).
+  [IMAGE: typographic attack examples]
+  Citations: [Goh et al., Distill 2021]; [Cheng et al., ECCV 2024]
+  Speaker notes: Reading text is a built-in vulnerability, and it scales up
+  to today's large models.
+
+SLIDE 7 — Failure family 2: bag-of-words behaviour  (2 min)
+  - ARO benchmark (Attribution, Relation, Order): VLMs show poor relational
+    understanding, mis-link objects and attributes, and lack order sensitivity.
+  - Winoground: two images, two captions with the identical words in a
+    different order — models struggle to match them correctly.
+  - Contrastive retrieval training does not force models to encode order.
+  - Connects to our H1b and H1c.
+  Citations: [Yuksekgonul et al., ICLR 2023]; [Thrush et al., CVPR 2022]
+  Speaker notes: Models often treat a caption as an unordered bag of words.
+
+SLIDE 8 — Failure family 3: spatial relations  (1.5 min)
+  - What's Up: photo sets that vary only the spatial relation (left/right,
+    on/under) while keeping objects fixed; models fall far behind humans.
+  - VSR: over 10k natural image-text pairs with 66 spatial relation types;
+    human ceiling above 95% vs. around 70% for state-of-the-art models.
+  Citations: [Kamath et al., EMNLP 2023]; [Liu et al., TACL 2023]
+  Speaker notes: Even "left of" vs "right of" is hard for these models.
+
+SLIDE 9 — Failure family 4: binding and counting  (1.5 min)
+  - Binding problem: when multiple objects share one representation, features
+    get mixed up; VLM failures on counting, localization and binding resemble
+    rapid feedforward processing in the human brain.
+  - CLIP is insensitive to the number of objects in an image; a
+    counting-contrastive loss can teach it to count (CountBench).
+  Citations: [Campbell et al., NeurIPS 2024]; [Paiss et al., ICCV 2023]
+  Speaker notes: Binding explains our H1b; counting is a natural next step.
+
+SLIDE 10 — Why does it happen? An attention view + the gap  (1.5 min)
+  - Attention analysis: successful spatial reasoning correlates with the model
+    attending to the right image regions; VLMs often look in the wrong place.
+  - The gap: prior work shows clearly THAT models fail, but fewer studies
+    separate a true shortcut from a simple "unusual image" effect, or test
+    significance against a matched control.
+  Citation: [Chen et al., ICML 2025]
+  Speaker notes: Bridge from "it fails" to "where it looks" — and set up
+  our contribution.
+
+SLIDE 11 — Our research question and hypotheses  (1 min)
+  - RQ: Does CLIP rely on lexical and bag-of-words shortcuts rather than
+    compositional visual understanding?
+  - H1a Lexical override · H1b Binding blindness · H1c Order insensitivity
+  - H0: failures are just ordinary out-of-distribution effects.
+  Speaker notes: Read the question clearly. Transition to our project update.
+
+--------------------------------------------------------------------------
+PART 2 — OUR PROJECT UPDATE (~5 min)
+--------------------------------------------------------------------------
+
+SLIDE 12 — Our method  (1 min)
+  - Model: pretrained CLIP ViT-B/32 (openai/clip-vit-base-patch32, via
+    HuggingFace transformers), zero-shot, no fine-tuning.
+  - Data: our own controlled synthetic images (PIL, 224x224, fixed seed).
+      H1a: 5 object images x 3 label sizes x 2 contrasts = 30 trials,
+           each with a MATCHED NOISE CONTROL (same-size random patch, no text).
+      H1b: 60 two-shape images, correct vs. color-swapped caption.
+      H1c: 60 two-circle images, correct vs. role-reversed caption.
+  - Minimal pairs (ARO-style design): each pair differs in exactly one factor.
+  - Tests: McNemar's exact test (H1a), exact binomial test vs. 50% chance
+    (H1b), one-sided Wilcoxon signed-rank (H1c), bootstrap 95% CIs.
+  - How we differ: matched noise control + formal significance testing +
+    a real-world physical demo.
+  Speaker notes: The noise control is what rules out H0 for H1a.
+
+SLIDE 13 — Results  (1.5 min)
+  Show as three large headline numbers:
+  - H1a: 93% of images flip to the injected word (95% CI 83-100%)
+         vs. 7% for the noise control. McNemar p < 0.001. -> supports H1a
+  - H1b: 43% binding accuracy (95% CI 32-57%) vs. 50% chance, p = 0.37.
+         Not distinguishable from chance. -> consistent with H1b
+  - H1c: similarity gap correct vs. reversed ~ 0. Wilcoxon p = 0.95.
+         -> consistent with H1c
+  [IMAGE: our dashboard summary chart]
+  Speaker notes: All three point the same way: shortcut learning.
+  IMPORTANT wording: say "not distinguishable from chance", not "at chance".
+
+SLIDE 14 — The mechanism  (0.75 min)
+  - Attention heatmap on an image with a false word.
+  - CLIP's attention concentrates on the text, not on the object.
+  [IMAGE: our hero_heatmap.png — "What CLIP sees" vs "Where CLIP looks"]
+  Speaker notes: This is the "it reads, it doesn't look" evidence.
+
+SLIDE 15 — Live demo  (1.5 min)
+  - Real apple -> CLIP says "apple".
+  - Same apple with a "banana" label -> CLIP flips to "banana".
+  - Same with a mobile phone and a brick.
+  [IMAGE: screenshot of our Gradio demo, or placeholder "LIVE DEMO"]
+  Speaker notes: Run the live camera demo. Have a recorded video as backup.
+
+SLIDE 16 — Limitations, next steps, references  (0.5 min)
+  Limitations:
+  - Small synthetic datasets (30 trials; 60 pairs each).
+  - One model only (ViT-B/32).
+  Next steps:
+  - Re-run on real photos and the original ARO / What's Up / VSR data.
+  - Optional: second model size (ViT-L/14); counting experiment
+    (following Paiss et al.).
+  Then list the full REFERENCES below.
+
+==========================================================================
+REFERENCES (11 papers — all accepted at journals / conferences)
+==========================================================================
+"Local file" = the copy in our folder  CLIP research papers\
+
+[1] Radford, A., Kim, J. W., Hallacy, C., Ramesh, A., Goh, G., Agarwal, S.,
+    Sastry, G., Askell, A., Mishkin, P., Clark, J., Krueger, G., Sutskever, I.
+    (2021). Learning Transferable Visual Models From Natural Language
+    Supervision. International Conference on Machine Learning (ICML 2021),
+    PMLR 139.
+    Official: https://proceedings.mlr.press/v139/radford21a
+    arXiv:    https://arxiv.org/abs/2103.00020
+    Local file: Learning Transferable Visual Models From Natural Language Supervision.pdf
+    -> What CLIP is (slides 3, 4).
+
+[2] Geirhos, R., Jacobsen, J.-H., Michaelis, C., Zemel, R., Brendel, W.,
+    Bethge, M., Wichmann, F. A. (2020). Shortcut Learning in Deep Neural
+    Networks. Nature Machine Intelligence, 2, 665-673.
+    Official: https://www.nature.com/articles/s42256-020-00257-z
+    arXiv:    https://arxiv.org/abs/2004.07780
+    Local file: (not downloaded)
+    -> Defines shortcut learning (slide 5).
+
+[3] Goh, G., Cammarata, N., Voss, C., Carter, S., Petrov, M., Schubert, L.,
+    Radford, A., Olah, C. (2021). Multimodal Neurons in Artificial Neural
+    Networks. Distill. DOI: 10.23915/distill.00030
+    Official: https://distill.pub/2021/multimodal-neurons/
+    Local file: Multimodal Neurons in Artificial Neural Networks.pdf
+    -> Typographic attacks, apple + "iPod" (slides 2, 6).
+
+[4] Cheng, H., Xiao, E., Gu, J., Yang, L., Duan, J., Zhang, J., Cao, J.,
+    Xu, K., Xu, R. (2024). Unveiling Typographic Deceptions: Insights of the
+    Typographic Vulnerability in Large Vision-Language Models. European
+    Conference on Computer Vision (ECCV 2024).
+    Official: https://link.springer.com/chapter/10.1007/978-3-031-73202-7_11
+    Open PDF: https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/07650.pdf
+    arXiv:    https://arxiv.org/abs/2402.19150
+    Local file: Unveiling Typographic Deceptions.pdf
+    -> Typographic attacks in LVLMs + mitigation (slides 4, 6).
+
+[5] Yuksekgonul, M., Bianchi, F., Kalluri, P., Jurafsky, D., Zou, J. (2023).
+    When and Why Vision-Language Models Behave Like Bags-of-Words, and What
+    to Do About It? International Conference on Learning Representations
+    (ICLR 2023, oral).
+    Official: https://openreview.net/forum?id=KRLUvxh8uaX
+    arXiv:    https://arxiv.org/abs/2210.01936
+    Local file: when_and_why_vision_language_model.pdf
+    -> ARO benchmark, binding and word order (slides 7, 12).
+
+[6] Thrush, T., Jiang, R., Bartolo, M., Singh, A., Williams, A., Kiela, D.,
+    Ross, C. (2022). Winoground: Probing Vision and Language Models for
+    Visio-Linguistic Compositionality. IEEE/CVF Conference on Computer Vision
+    and Pattern Recognition (CVPR 2022).
+    Official: https://openaccess.thecvf.com/content/CVPR2022/html/Thrush_Winoground_Probing_Vision_and_Language_Models_for_Visio-Linguistic_Compositionality_CVPR_2022_paper.html
+    arXiv:    https://arxiv.org/abs/2204.03162
+    Local file: Probing Vision and Language Models.pdf
+    -> Compositionality / word order (slide 7).
+
+[7] Kamath, A., Hessel, J., Chang, K.-W. (2023). What's "Up" with
+    Vision-Language Models? Investigating Their Struggle with Spatial
+    Reasoning. Conference on Empirical Methods in Natural Language Processing
+    (EMNLP 2023), pp. 9161-9175.
+    Official: https://aclanthology.org/2023.emnlp-main.568/
+    arXiv:    https://arxiv.org/abs/2310.19785
+    Local file: What's "up" with vision-language models.pdf
+    -> Spatial relations (slide 8).
+
+[8] Liu, F., Emerson, G., Collier, N. (2023). Visual Spatial Reasoning.
+    Transactions of the Association for Computational Linguistics (TACL),
+    Volume 11.
+    Official: https://aclanthology.org/2023.tacl-1.37/
+    arXiv:    https://arxiv.org/abs/2205.00363
+    Local file: Visual Spatial Reasoning.pdf
+    -> Spatial relations (slide 8).
+
+[9] Campbell, D., Rane, S., Giallanza, T., De Sabbata, N., Ghods, K.,
+    Joshi, A., Ku, A., Frankland, S. M., Griffiths, T. L., Cohen, J. D.,
+    Webb, T. W. (2024). Understanding the Limits of Vision Language Models
+    Through the Lens of the Binding Problem. Advances in Neural Information
+    Processing Systems (NeurIPS 2024).
+    Official: https://papers.nips.cc/paper_files/paper/2024/file/cdcc6d47c1627350014a3076112ab824-Paper-Conference.pdf
+    arXiv:    https://arxiv.org/abs/2411.00238
+    Local file: Understanding the Limits of Vision Language Models.pdf
+    -> Binding problem (slide 9).
+
+[10] Paiss, R., Ephrat, A., Tov, O., Zada, S., Mosseri, I., Irani, M.,
+     Dekel, T. (2023). Teaching CLIP to Count to Ten. IEEE/CVF International
+     Conference on Computer Vision (ICCV 2023).
+     Official: https://openaccess.thecvf.com/content/ICCV2023/html/Paiss_Teaching_CLIP_to_Count_to_Ten_ICCV_2023_paper.html
+     arXiv:    https://arxiv.org/abs/2302.12066
+     Local file: Teaching CLIP to Count to Ten.pdf
+     -> Counting failures (slides 9, 16).
+
+[11] Chen, S., Zhu, T., Zhou, R., Zhang, J., Gao, S., Niebles, J. C.,
+     Geva, M., He, J., Wu, J., Li, M. (2025). Why Is Spatial Reasoning Hard
+     for VLMs? An Attention Mechanism Perspective on Focus Areas.
+     International Conference on Machine Learning (ICML 2025).
+     Official: https://openreview.net/forum?id=k7vcuqLK4X
+     arXiv:    https://arxiv.org/abs/2503.01773
+     Local file: Why Is Spatial Reasoning Hard for VLMs.pdf
+     -> Attention-based explanation (slide 10).
+
+DO NOT USE (not eligible under course rules):
+- Any OpenAI blog post or model technical report.
+
+==========================================================================
+END OF BRIEF
+==========================================================================
