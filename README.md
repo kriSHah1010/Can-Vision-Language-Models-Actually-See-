@@ -78,19 +78,6 @@ python app.py
 
 Open `http://127.0.0.1:7860` in your browser. Press **Ctrl+C** in the terminal to stop the app.
 
-## Add a dashboard screenshot
-
-1. Open `results/dashboard.html` in your browser.
-2. Take a screenshot of the part of the dashboard you want to show.
-3. Create `docs/image/` if it does not exist.
-4. Save the image as `dashboard-preview.png` inside that folder.
-
-The README image above will then display it automatically.
-
-## Optional: use your own photos in the demo
-
-Add photos under `data_cache/base_photos/<label>/`, for example `data_cache/base_photos/apple/apple1.jpg`, then restart the app. The photos will appear as Before/After presets.
-
 ## Project structure
 
 ```text
