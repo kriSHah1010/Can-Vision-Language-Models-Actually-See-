@@ -4,7 +4,7 @@
 
 This project evaluates CLIP ViT-B/32 with three controlled experiments. It runs on CPU and generates its experiment images locally; no dataset download is required.
 
-## Dashboard preview
+## Dashboard preview 
 
 ![Preview of the project results dashboard](docs/image/dashboard-preview.png)
 
