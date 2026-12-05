@@ -9,7 +9,7 @@ This project evaluates CLIP ViT-B/32 with three controlled experiments. It runs 
 ![Preview of the project results dashboard](docs/image/dashboard-preview.png)
 
 To add the screenshot, save it as `docs/image/dashboard-preview.png` in the project root. The dashboard itself is generated at `results/dashboard.html` after following the steps below.
-
+ 
 ## Findings
 
 | Hypothesis | Experiment | Result |
